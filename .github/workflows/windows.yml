@@ -19,10 +19,24 @@ jobs:
           cache: npm
           cache-dependency-path: client/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client/src-tauri
       - run: npm ci
       - run: ./prepare-xray.ps1
         shell: pwsh
-      - run: npm run tauri -- build
+      - name: Compile Windows app
+        shell: pwsh
+        run: |
+          cmd /c "npm run tauri -- build > build.log 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content build.log
+          if ($code -ne 0) {
+            $detail = (Get-Content build.log -Tail 80) -join "`n"
+            $detail = $detail.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+            Write-Host "::error title=Windows build failed::$detail"
+            exit $code
+          }
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
