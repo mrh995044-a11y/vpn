@@ -1,0 +1,6 @@
+client/node_modules/
+client/dist/
+client/src-tauri/target/
+client/src-tauri/gen/
+__pycache__/
+*.py[cod]
