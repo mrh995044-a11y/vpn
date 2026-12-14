@@ -1,0 +1,36 @@
+name: VPS deployment package
+
+on:
+  push:
+    paths:
+      - 'vps/**'
+      - '.github/workflows/vps.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check installer and quota guard
+        run: |
+          bash -n vps/setup-vps.sh
+          python3 -m unittest discover -s vps -v
+      - name: Prepare uploadable VPS files
+        run: |
+          mkdir -p dist-vps
+          cp vps/setup-vps.sh dist-vps/setup-vps.sh
+          cp vps/VPS-QUICKSTART.txt dist-vps/README.txt
+      - name: Upload VPS ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyberTunnel-VPS
+          path: |
+            dist-vps/setup-vps.sh
+            dist-vps/README.txt
+          if-no-files-found: error
+          retention-days: 30

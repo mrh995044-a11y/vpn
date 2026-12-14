@@ -4,3 +4,6 @@ client/src-tauri/target/
 client/src-tauri/gen/
 __pycache__/
 *.py[cod]
+
+# Generated, downloadable release archives
+artifacts/

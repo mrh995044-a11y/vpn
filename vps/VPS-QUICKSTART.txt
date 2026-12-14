@@ -1,0 +1,74 @@
+CYBERTUNNEL VPS SETUP
+=====================
+
+WHAT THIS IS
+This archive contains a self-contained installer for Xray-core, using the VLESS
+protocol with REALITY and Vision. It enables BBR and TCP tuning when supported,
+sets up an authenticated quota API and a vnStat-based guard, and prints the
+client connection details. The installer downloads packages and Xray from the
+internet; the ZIP is not an offline installer.
+
+REQUIREMENTS
+* A fresh, dedicated Ubuntu 22.04 or Debian 12 VPS with systemd and a public
+  IPv4 address. You need an SSH account with root or sudo permissions.
+* Inbound TCP 443 for the tunnel and TCP 8443 for telemetry. TCP 443 must not
+  already be used by another service. Restrict access to TCP 8443 to your
+  trusted IP or management network if possible.
+* This does NOT install into a standard Pterodactyl game-server container.
+  Having a Pterodactyl console or its SFTP access alone is not the same as
+  having root SSH access to a VPS. Ask your host before proceeding.
+* Review setup-vps.sh first. It installs software, changes kernel networking
+  settings and systemd services, and can add a UFW rule. Back up the VPS.
+
+INSTALLATION
+1. Upload this ZIP to your VPS over SSH/SFTP. Log into the VPS over SSH.
+2. If unzip is missing, install it (root can omit sudo):
+
+   sudo apt-get update && sudo apt-get install -y unzip
+
+3. In the directory where you uploaded the ZIP, extract it and enter the folder:
+
+   unzip CyberTunnel-VPS.zip -d cybertunnel-vps
+   cd cybertunnel-vps
+
+4. Run these TWO commands separately. For the first, type the public IPv4
+   address of the VPS and press Enter:
+
+   read -r -p 'Public IPv4 address: ' SERVER_IP
+   sudo env SERVER_IP="$SERVER_IP" bash ./setup-vps.sh
+
+   If already logged in as root and sudo is not installed, run:
+   env SERVER_IP="$SERVER_IP" bash ./setup-vps.sh
+
+5. Copy the profile, API URL, token, and complete PEM certificate printed at the
+   end into the CyberTunnel desktop client. Treat the profile and token as
+   passwords. Do not publish them or paste them into public chats.
+
+6. Open TCP 443 and 8443 in the VPS provider firewall and any host firewall.
+   Do not enable or change UFW without first ensuring SSH remains accessible.
+   The installer does not automatically enable UFW or open these ports.
+
+TROUBLESHOOTING
+sudo systemctl status xray cybertunnel-api cybertunnel-guard.timer
+sudo journalctl -u xray -u cybertunnel-api -u cybertunnel-guard -n 100 --no-pager
+sudo vnstat --json m
+
+On a new vnStat install, usage data may take time to appear. Until current-month
+data is available, the quota guard locks Xray and the API may return 503.
+Redact the profile, API token, certificate and IP address before sharing logs.
+
+SPEED, LATENCY AND BILLING
+* 200 Mbps upload/download and low ping are NOT guaranteed. Performance depends
+  on your VPS port speed, CPU, provider limits, network congestion, peering,
+  distance, and the client's own connection. TCP tuning is not a substitute for
+  a fast network path. 200 Mbps equals at most about 25 MB/s before overhead.
+* The 495 GB guard is NOT a hard billing cap. Usage may exceed the threshold
+  between checks or differ from provider billing. Other applications can keep
+  using traffic after Xray stops. Use a provider-enforced cap for a guarantee.
+* The guard counts monthly RX plus TX on one selected VPS interface, using
+  decimal GB and the VPS's calendar month. It is not necessarily the same as
+  your provider's usage counter or billing cycle.
+* The Windows client's TUN mode is experimental and has no persistent kill
+  switch. Verify IP, IPv6, and DNS behavior before relying on it.
+* The VPS installer has only been syntax- and unit-tested, not tested end to
+  end on a live VPS. Do not treat it as audited production security software.
