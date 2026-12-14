@@ -1,0 +1,39 @@
+name: Pterodactyl container package
+on:
+  push:
+    paths:
+      - 'lunes/**'
+      - '.github/workflows/lunes.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download and verify pinned Xray Linux x64
+        run: |
+          curl -fL --retry 3 https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip -o /tmp/xray.zip
+          echo 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82  /tmp/xray.zip' | sha256sum -c -
+          unzip -p /tmp/xray.zip xray > lunes/xray
+          chmod +x lunes/xray
+          unzip -p /tmp/xray.zip LICENSE > lunes/LICENSE-Xray.txt
+      - name: Test generated Xray configuration
+        run: |
+          node --check lunes/index.js
+          node lunes/test.js
+      - name: Prepare upload
+        run: |
+          mkdir -p container-package
+          cp lunes/index.js lunes/xray lunes/server-settings.json lunes/README.txt lunes/LICENSE-Xray.txt container-package/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CyberTunnel-Pterodactyl
+          path: container-package/*
+          if-no-files-found: error
+          retention-days: 30
