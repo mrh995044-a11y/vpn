@@ -42,8 +42,9 @@ restricted management network is available.
 The installer prints the VLESS URI, token, API URL, and PEM certificate. Copy
 them securely; the URI and token are credentials. The certificate must be
 pasted into the desktop app to authenticate the self-signed API. Do not disable
-TLS verification. Settings and the certificate are also available to root in
-`/etc/cybertunnel/`. API credentials and the Xray configuration should not be
+TLS verification. To show them again without reinstalling, run `sudo bash setup-vps.sh --show`
+from the directory containing the script. Settings and the certificate are
+also available to root in `/etc/cybertunnel/`. API credentials and the Xray configuration should not be
 shared or committed. On a new vnStat installation, accounting may take time to
 appear; until it does the guard stops Xray and the API can return 503.
 
@@ -88,7 +89,9 @@ network settings requiring manual repair; Xray may remain running after an app
 crash. Other VPNs, LAN access, captive portals and virtualization can conflict
 with TUN mode. Proxy mode routes only applications configured to use HTTP proxy
 `127.0.0.1:17890`. Process-based split tunneling, strict kill switch, live
-traffic speeds, ping, tray, and crash recovery are not implemented. The status
+traffic-speed measurement, ICMP ping, tray, and crash recovery are not implemented.
+The Test Server button measures one TCP handshake via the current system route;
+it does not verify VPN authentication or measure bandwidth. The status
 means only that the local Xray process is running, not that the remote tunnel is
 reachable. A temporary `xray-session.json` profile is written to the app's
 user data directory. Credentials are not intentionally persisted by the UI,

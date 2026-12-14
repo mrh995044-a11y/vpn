@@ -1,4 +1,4 @@
-import {useEffect, useState, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {AnimatePresence, motion, MotionConfig} from 'framer-motion';
 
@@ -58,11 +58,12 @@ function Gauge({quota}:{quota:Quota|null}) {
   </div>;
 }
 
-function SignalPanel({mode}:{mode:Mode}) {
+type ProbeState = 'idle'|'checking'|'success'|'failed';
+function SignalPanel({mode,probeState,latency,onProbe}:{mode:Mode;probeState:ProbeState;latency:number|null;onProbe:()=>void}) {
   return <motion.section className="panel signal-panel" variants={cardAnimation} transition={{duration:.5}}>
-    <div className="card-heading"><div><div className="kicker"><span className="kicker-dot"/> NETWORK ACTIVITY</div><h2>A quieter connection.</h2><p className="card-description">A little more space for what matters.</p></div><span className="small-badge">{mode==='tun'?'TUN MODE':'PROXY MODE'}</span></div>
-    <div className="signal-visual" aria-hidden="true"><div className="signal-grid"/><svg viewBox="0 0 600 100" preserveAspectRatio="none"><defs><linearGradient id="signalGradient"><stop stopColor="#35a3ff" stopOpacity="0"/><stop offset=".5" stopColor="#56e8e3" stopOpacity=".58"/><stop offset="1" stopColor="#35a3ff" stopOpacity="0"/></linearGradient></defs><path d="M0 75 H600" stroke="url(#signalGradient)" strokeWidth="1" strokeDasharray="4 7"/><circle cx="300" cy="75" r="3" fill="#76f5ed"/></svg><div className="signal-radar"/></div>
-    <div className="signal-bottom"><span><i/> LIVE SPEED DATA UNAVAILABLE</span><span>NO TRAFFIC METRICS</span></div>
+    <div className="card-heading"><div><div className="kicker"><span className="kicker-dot"/> SERVER REACHABILITY</div><h2>Test your connection.</h2><p className="card-description">TCP handshake on your current network route.</p></div><span className="small-badge">{mode==='tun'?'TUN MODE':'PROXY MODE'}</span></div>
+    <div className="probe-content"><div className={`probe-result ${probeState}`} aria-live="polite"><span className="probe-ring"><Icon name="activity" size={19}/></span><div><strong>{probeState==='checking'?'Testing…':probeState==='success'&&latency!==null?`${latency} ms`:probeState==='failed'?'No response':'Not tested'}</strong><small>{probeState==='success'?'TCP HANDSHAKE':probeState==='failed'?'CHECK ADDRESS AND FIREWALL':'SERVER REACHABILITY'}</small></div></div><button className="probe-button" onClick={onProbe} disabled={probeState==='checking'}>{probeState==='checking'?'TESTING…':'TEST SERVER'} <Icon name="arrowUp" size={14}/></button></div>
+    <div className="probe-disclaimer"><Icon name="info" size={13}/> This is not a speed test or proof the VPN is authenticated.</div>
   </motion.section>;
 }
 
@@ -71,11 +72,20 @@ function App() {
   const [uri,setUri]=useState(''); const [endpoint,setEndpoint]=useState(''); const [token,setToken]=useState(''); const [cert,setCert]=useState('');
   const [running,setRunning]=useState(false); const [busy,setBusy]=useState(false); const [data,setData]=useState<Quota|null>(null); const [error,setError]=useState('');
   const [page,setPage]=useState<Page>('dashboard'); const [api,setApi]=useState<Api|null>(null);
+  const [probeState,setProbeState]=useState<ProbeState>('idle'); const [latency,setLatency]=useState<number|null>(null); const probeVersion=useRef(0);
   const desktop=typeof window!=='undefined' && '__TAURI_INTERNALS__' in window;
 
   async function refresh(input:Api) { try {const q=await invoke<Quota>('quota',{input});setData(q);setError('');} catch(e){setData(null);setError(String(e));} }
   useEffect(()=>{if(!desktop)return;invoke<boolean>('is_running').then(setRunning).catch(()=>{});const timer=setInterval(()=>invoke<boolean>('is_running').then(setRunning).catch(()=>setRunning(false)),3000);return()=>clearInterval(timer)},[desktop]);
   useEffect(()=>{if(!desktop||!api)return;refresh(api);const timer=setInterval(()=>refresh(api),30000);return()=>clearInterval(timer)},[api,desktop]);
+  useEffect(()=>{probeVersion.current++;setProbeState('idle');setLatency(null)},[uri]);
+  async function probe(){
+    if(!desktop){setError('Open the installed desktop app to test your server.');return;}
+    if(!uri.trim()){setError('Add a VLESS profile before testing your server.');setPage('profile');return;}
+    const version=++probeVersion.current;setProbeState('checking');setLatency(null);
+    try {const result=await invoke<number>('probe_server',{uri});if(version===probeVersion.current){setLatency(result);setProbeState('success')}}
+    catch {if(version===probeVersion.current)setProbeState('failed')}
+  }
   async function toggle(){
     if(!desktop){setError('Open the installed desktop app to start a connection.');return;}
     if(!running&&!uri.trim()){setError('Add a VLESS profile before connecting.');setPage('profile');return;}
@@ -118,7 +128,7 @@ function App() {
               <div className="quota-stat-row"><div><span className="stat-label"><i className="cyan-dot"/> USED</span><strong>{data?data.used_gb.toFixed(3):'—'} <em>GB</em></strong></div><div><span className="stat-label"><i className="slate-dot"/> REMAINING</span><strong>{data?data.remaining_gb.toFixed(3):'—'} <em>GB</em></strong></div></div>
               <div className="quota-footer"><span className={data?.status==='LOCKED'?'warning-text':''}><i/> {quotaMessage}</span><span>{data?`RESETS ON DAY ${data.reset_day}`:'OPTIONAL API'}</span></div>
             </motion.section>
-            <SignalPanel mode={mode}/>
+            <SignalPanel mode={mode} probeState={probeState} latency={latency} onProbe={probe}/>
             <motion.section className="panel details-panel" variants={cardAnimation} transition={{duration:.5}}><div className="card-heading"><div><div className="kicker"><span className="kicker-dot"/> THE DETAILS</div><h2>At a glance</h2></div><span className="details-count">03</span></div>
               <div className="detail-list"><div><span><Icon name="globe" size={16}/> Route</span><b>{mode==='tun'?'Device tunnel · experimental':'Application proxy'}</b></div><div><span><Icon name="lock" size={16}/> Protocol</span><b>REALITY / TLS</b></div><div><span><Icon name="activity" size={16}/> Telemetry</span><b>{data?'Available':'Not configured'}</b></div></div>
               <button className="text-link" onClick={()=>setPage('profile')}>MANAGE YOUR PROFILE <span>↗</span></button>

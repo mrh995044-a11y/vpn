@@ -127,5 +127,43 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(embedded, (root / 'telemetry.py').read_text())
 
 
+    def test_profile_summary_can_be_recovered_without_reinstalling(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        script = (Path(__file__).parent / 'setup-vps.sh').read_text()
+        function = script[script.index('print_summary() {'):script.index('if [[ ${1:-} == --show')]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'settings.json').write_text(json.dumps({
+                'server_ip': '203.0.113.5', 'api_port': 8443, 'token': 'test-token',
+                'uuid': '7ba46eec-7829-4b90-8720-194fd105f240',
+                'public_key': 'test-public-key', 'short_id': '1234abcd'
+            }))
+            (root / 'api.crt').write_text('test-certificate')
+            result = subprocess.run(['bash', '-c', 'STATE="$1"\n' + function + '\nprint_summary',
+                                     '--', tmp], text=True, capture_output=True, check=True)
+            self.assertIn('vless://7ba46eec-7829-4b90-8720-194fd105f240@203.0.113.5:443?', result.stdout)
+            self.assertIn('https://203.0.113.5:8443/quota', result.stdout)
+            self.assertIn('test-certificate', result.stdout)
+
+    def test_port_preflight_stops_before_installation(self):
+        import os
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        script = (Path(__file__).parent / 'setup-vps.sh').read_text()
+        preflight = script[script.index('# Do not take over a port'):script.index('export DEBIAN_FRONTEND')]
+        with tempfile.TemporaryDirectory() as tmp:
+            ss = Path(tmp) / 'ss'
+            ss.write_text('#!/bin/sh\nprintf "LISTEN 0 128 0.0.0.0:443 0.0.0.0:*\\n"\n')
+            ss.chmod(0o755)
+            env = {**os.environ, 'PATH': tmp + ':' + os.environ['PATH'], 'STATE': tmp, 'API_PORT': '8443'}
+            result = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + preflight],
+                                    env=env, text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('TCP port 443 is already in use', result.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -37,6 +37,9 @@ jobs:
             Write-Host "::error title=Windows build failed::$detail"
             exit $code
           }
+      - name: Test server reachability command
+        working-directory: client/src-tauri
+        run: cargo test --release
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:

@@ -42,7 +42,14 @@ INSTALLATION
 
 5. Copy the profile, API URL, token, and complete PEM certificate printed at the
    end into the CyberTunnel desktop client. Treat the profile and token as
-   passwords. Do not publish them or paste them into public chats.
+   passwords. Do not publish them or paste them into public chats. To display
+   the same information again later, from this folder run:
+
+   sudo bash ./setup-vps.sh --show
+
+   The desktop app's Test Server button measures one TCP handshake using the
+   current network route. It is not a download/upload speed test and does not
+   prove the VPN session is authenticated.
 
 6. Open TCP 443 and 8443 in the VPS provider firewall and any host firewall.
    Do not enable or change UFW without first ensuring SSH remains accessible.

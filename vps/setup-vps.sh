@@ -3,6 +3,30 @@
 set -Eeuo pipefail
 umask 077
 [[ $EUID == 0 ]] || { echo 'Run as root.' >&2; exit 1; }
+STATE=/etc/cybertunnel
+CONFIG=/usr/local/etc/xray/config.json
+print_summary() {
+  python3 - "$STATE/settings.json" "$STATE/api.crt" <<'PY'
+import json,sys,urllib.parse
+s=json.load(open(sys.argv[1]))
+q=urllib.parse.urlencode({'type':'tcp','security':'reality','pbk':s['public_key'],'fp':'chrome','sni':'www.microsoft.com','sid':s['short_id'],'flow':'xtls-rprx-vision'})
+print('\n=== CyberTunnel ===')
+print('Server IP:', s['server_ip'])
+print('API URL: https://%s:%d/quota' % (s['server_ip'],s['api_port']))
+print('API token:',s['token'])
+print('Profile: vless://%s@%s:443?%s#CyberTunnel' % (s['uuid'],s['server_ip'],q))
+print('API certificate (copy the entire PEM into the client):')
+print(open(sys.argv[2]).read())
+print('Open TCP 443 and the API port in your cloud firewall and, if enabled, UFW.')
+print('Keep the token and profile secret. Billing may exceed the threshold between checks.')
+PY
+}
+if [[ ${1:-} == --show && $# == 1 ]]; then
+  [[ -r $STATE/settings.json && -r $STATE/api.crt ]] || { echo 'CyberTunnel credentials not found. Install first.' >&2; exit 1; }
+  print_summary
+  exit 0
+fi
+[[ $# == 0 ]] || { echo 'Usage: sudo env SERVER_IP=<public-ipv4> bash setup-vps.sh  OR  sudo bash setup-vps.sh --show' >&2; exit 1; }
 . /etc/os-release
 [[ ${ID:-} == ubuntu && ${VERSION_ID:-} == 22.04 || ${ID:-} == debian && ${VERSION_ID:-} == 12 ]] || { echo 'Requires Ubuntu 22.04 or Debian 12.' >&2; exit 1; }
 SERVER_IP=${SERVER_IP:-}
@@ -15,8 +39,6 @@ INTERFACE=${INTERFACE:-$(ip -4 route show default | awk 'NR==1 {print $5}')}
 [[ -n $INTERFACE && -d /sys/class/net/$INTERFACE ]] || { echo 'Set INTERFACE to a valid network interface.' >&2; exit 1; }
 API_PORT=${API_PORT:-8443}
 [[ $API_PORT =~ ^[0-9]+$ ]] && (( API_PORT >= 1024 && API_PORT <= 65535 && API_PORT != 443 )) || { echo 'Invalid API_PORT.' >&2; exit 1; }
-STATE=/etc/cybertunnel
-CONFIG=/usr/local/etc/xray/config.json
 if [[ -e $CONFIG && ! -e $STATE/settings.json ]]; then
   echo 'Existing Xray configuration detected; refusing to overwrite it.' >&2; exit 1
 fi
@@ -27,6 +49,15 @@ s=json.load(open(sys.argv[1]))
 if (s['server_ip'],s['interface'],str(s['api_port'])) != tuple(sys.argv[2:]):
     raise SystemExit('Existing settings differ; use the original SERVER_IP, INTERFACE and API_PORT.')
 PY
+fi
+# Do not take over a port that is already in use on a new installation.
+if [[ ! -e $STATE/settings.json ]] && command -v ss >/dev/null 2>&1; then
+  for port in 443 "$API_PORT"; do
+    if ss -H -ltn | awk '{print $4}' | grep -E ":${port}$" >/dev/null; then
+      echo "TCP port $port is already in use. Stop the conflicting service or use a fresh VPS." >&2
+      exit 1
+    fi
+  done
 fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
@@ -259,17 +290,4 @@ EOF
 systemctl daemon-reload
 systemctl enable --now cybertunnel-api.service cybertunnel-guard.timer
 systemctl start cybertunnel-guard.service
-python3 - "$STATE/settings.json" <<'PY'
-import json,sys,urllib.parse
-s=json.load(open(sys.argv[1]))
-q=urllib.parse.urlencode({'type':'tcp','security':'reality','pbk':s['public_key'],'fp':'chrome','sni':'www.microsoft.com','sid':s['short_id'],'flow':'xtls-rprx-vision'})
-print('\n=== CyberTunnel ===')
-print('Server IP:', s['server_ip'])
-print('API URL: https://%s:%d/quota' % (s['server_ip'],s['api_port']))
-print('API token:',s['token'])
-print('Profile: vless://%s@%s:443?%s#CyberTunnel' % (s['uuid'],s['server_ip'],q))
-print('API certificate (copy the entire PEM into the client):')
-print(open('/etc/cybertunnel/api.crt').read())
-print('Open TCP 443 and the API port in your cloud firewall and, if enabled, UFW.')
-print('Keep the token and profile secret. Billing may exceed the threshold between checks.')
-PY
+print_summary

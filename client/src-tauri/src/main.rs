@@ -78,6 +78,30 @@ fn is_running(state: State<'_, Tunnel>) -> Result<bool, String> {
     }
     Ok(false)
 }
+// A TCP handshake measures reachability on the current system route. It is not
+// an ICMP ping, a bandwidth test, or proof of an authenticated VPN connection.
+#[tauri::command]
+async fn probe_server(uri: String) -> Result<u64, String> {
+    profile(&uri, "proxy")?;
+    let parsed = Url::parse(uri.trim()).map_err(|_| "Invalid profile URI")?;
+    let host = parsed.host_str().ok_or("Missing server address")?.to_owned();
+    let port = parsed.port().ok_or("Missing server port")?;
+    let addresses: Vec<_> = tokio::time::timeout(Duration::from_secs(4), tokio::net::lookup_host((host.as_str(), port)))
+        .await.map_err(|_| "DNS lookup timed out")?
+        .map_err(|_| "Could not resolve server address")?
+        .take(4).collect();
+    if addresses.is_empty() { return Err("Server address did not resolve".into()); }
+    tokio::time::timeout(Duration::from_secs(5), async move {
+        for address in addresses {
+            let start = std::time::Instant::now();
+            if tokio::net::TcpStream::connect(address).await.is_ok() {
+                return Ok(start.elapsed().as_millis() as u64);
+            }
+        }
+        Err("Server did not accept a TCP connection".to_string())
+    }).await.map_err(|_| "TCP connection timed out".to_string())?
+}
+
 #[derive(Deserialize)]
 struct QuotaInput { endpoint: String, token: String, certificate: String }
 #[tauri::command]
@@ -91,5 +115,27 @@ async fn quota(input: QuotaInput) -> Result<Value, String> {
     response.json().await.map_err(|_| "Invalid API response".into())
 }
 fn main() {
-    tauri::Builder::default().manage(Tunnel::default()).invoke_handler(tauri::generate_handler![connect, disconnect, is_running, quota]).run(tauri::generate_context!()).expect("failed to run CyberTunnel");
+    tauri::Builder::default().manage(Tunnel::default()).invoke_handler(tauri::generate_handler![connect, disconnect, is_running, quota, probe_server]).run(tauri::generate_context!()).expect("failed to run CyberTunnel");
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn probe_measures_a_local_tcp_handshake() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let uri = format!("vless://7ba46eec-7829-4b90-8720-194fd105f240@127.0.0.1:{port}?type=tcp&security=reality&flow=xtls-rprx-vision&sni=example.com&pbk=key&sid=1234");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let latency = runtime.block_on(probe_server(uri)).unwrap();
+        assert!(latency < 5000);
+    }
+
+    #[test]
+    fn probe_rejects_non_vless_profiles() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        assert!(runtime.block_on(probe_server("https://example.com".into())).is_err());
+    }
 }
