@@ -1,51 +1,69 @@
-CYBERTUNNEL NATIVE - WINDOWS x64
+CYBERTUNNEL NATIVE - STEP-BY-STEP GUIDE
+======================================
 
-This is the native Rust / egui desktop client. It bundles Xray-core and Wintun;
-the VPN/proxy protocol engine is Xray, which is a separate executable, not Rust.
-It is experimental, unsigned, and has not been audited or tested end to end
-on your server. No specific memory use or speed is guaranteed. The Xray process
-and graphics driver also consume memory. Use the Animate interface checkbox to
-reduce redraws; this does not stop the Xray process.
+This is an experimental, unsigned Windows x64 desktop application written in
+Rust using egui. The separate bundled Xray executable provides the VPN/proxy
+protocol and is not written in Rust. It has not been audited or tested end to
+end on your VPS. No specific memory usage, connection speed, or uptime is
+promised. There is no persistent kill switch.
 
-INSTALL AND RUN
-1. Extract ALL files from the ZIP into the same folder. Keep
-   cybertunnel-native.exe, xray.exe and wintun.dll together. Do not run the
-   executable directly inside the ZIP. Keep the application folder protected
-   from untrusted users: the app requests Windows administrator privileges.
-2. Launch cybertunnel-native.exe. Windows will ask for administrator permission
-   because experimental TUN mode needs to change network routes.
-3. Select Connection profile. Paste the VLESS/REALITY URI printed by the VPS.
-   Choose Device tunnel (experimental) or HTTP proxy. The telemetry API URL,
-   token, and complete PEM certificate are optional; enter all three only if
-   your server provides them. Pterodactyl packages don't provide telemetry.
-4. Save profile, return to Overview, and click the central power control.
-   Process running means only that Xray is running; it does not prove the VPN
-   is connected, authenticating, or secure. Use Test Server to measure one TCP
-   handshake. This is not a download-speed test or VPN authentication test.
-5. With HTTP proxy, configure each participating application to use
-   127.0.0.1:17890. It does NOT automatically change the Windows system proxy.
-   TUN attempts device-wide routing and changes routes/DNS. Verify your public
-   IP, IPv6, and DNS, and test recovery before using it for sensitive traffic.
+A. PREPARE THE WINDOWS APP
+1. Download and extract the ZIP. Keep cybertunnel-native.exe, xray.exe and
+   wintun.dll in the same extracted folder. Do not run the app inside the ZIP.
+2. Keep that folder protected from untrusted users: the app requests Windows
+   administrator privileges. Double-click cybertunnel-native.exe and approve
+   the Windows administrator prompt only if you trust the files and source.
+3. Select How to connect in the left sidebar for an in-app guide. The Smooth
+   animations checkbox can turn motion off to reduce CPU/GPU redraws.
 
-IMPORTANT SAFETY LIMITS
-- There is no persistent kill switch. If Xray exits unexpectedly, Windows can
-  send traffic outside the tunnel. WFP leak filters exist only while Xray runs.
-  TUN routing, DNS, firewall interactions and crash recovery are not verified.
-- A crash may leave an Xray process or a temporary session file in
-  %LOCALAPPDATA%\CyberTunnelNative. Check and remove them if needed. Do not
-  share the VLESS profile, token, session file, or private API credentials.
-- Process-based split tunneling, per-app rules, tray, true throughput stats,
-  persistent profiles and a strict kill switch are not implemented. Profile
-  details are kept in app memory and must be re-entered after restarting.
-- The Windows app is a normal native executable, not a signed NSIS installer.
-  It does not work on Android. Older Windows systems or graphics drivers may
-  lack the OpenGL support required by egui's renderer.
-- No VPN can guarantee 200 Mbps, lower latency, free mobile data, exemption from
-  package fair-use limits, or prevention of VPS overage charges. Confirm the
-  mobile provider's current VPN and charging conditions.
+B. SET UP YOUR VPS
+4. You need a fresh Debian 12 or Ubuntu 22.04 VPS, public IPv4, SSH root/sudo,
+   internet access, and free inbound TCP ports 443 and 8443. A Pterodactyl
+   game-server panel is not a VPS root shell. Check your provider allows VPNs.
+5. Upload setup-vps.sh to the VPS over SFTP/SCP. In an SSH terminal, go to the
+   upload directory and run these commands separately:
 
-VPS SETUP
-The same ZIP includes setup-vps.sh and VPS-QUICKSTART.txt for a fresh Debian 12
-or Ubuntu 22.04 VPS with root/sudo SSH. Upload them to the VPS, not Pterodactyl.
-The installer downloads Xray and dependencies, so it requires internet access.
-The polling quota guard is not a hard billing cap. See VPS-QUICKSTART.txt.
+   read -r -p 'VPS public IPv4: ' SERVER_IP
+   sudo env SERVER_IP="$SERVER_IP" bash ./setup-vps.sh
+
+   If logged in as root and sudo is unavailable, omit sudo. The installer
+   downloads Xray and dependencies from the internet. It makes system changes;
+   read VPS-QUICKSTART.txt and back up your VPS before proceeding.
+6. When installation ends, keep the displayed profile, API URL, token, and full
+   PEM certificate private. To display them again from the same folder, run:
+
+   sudo bash ./setup-vps.sh --show
+
+   The installer does not open firewall ports. Allow TCP 443 and 8443 on the
+   VPS/provider firewall; restrict the API port to trusted addresses if
+   possible. Preserve SSH access before changing host firewall settings.
+
+C. CONNECT
+7. In the Windows app, select Connection profile. Select Device tunnel or HTTP
+   proxy, paste the VLESS URI, and optionally paste all three telemetry values:
+   the API URL, API token, and entire certificate (BEGIN through END). Leave
+   all three blank if your server does not offer the CyberTunnel quota API.
+8. Click Save profile. Open Overview and click the animated power core. The
+   PROCESS RUNNING status means only that Xray is running, not that the remote
+   VPN is working or secure. Check your public IP, IPv6 and DNS independently.
+9. Test server measures one TCP handshake on the current network route; it does
+   not measure Mbps or confirm VPN authentication. Repeat it to see real
+   samples. To stop Xray, click the power core again.
+10. With HTTP proxy, configure each supported application to use
+    127.0.0.1:17890. The app does NOT change Windows system-proxy settings.
+    TUN changes routes and DNS; test recovery before relying on it.
+
+IMPORTANT SAFETY AND BILLING LIMITS
+- No persistent kill switch exists. If Xray stops, traffic can bypass the VPN.
+  Its temporary WFP filters are removed on exit. TUN and crash recovery are
+  experimental; the app is not independently audited.
+- A crash may leave Xray or a temporary file in %LOCALAPPDATA%\CyberTunnelNative.
+  Keep your profile and token secret. Profile inputs are not saved by the app
+  and must be re-entered after restarting.
+- Process-based split tunneling, tray, live Mbps statistics and a strict kill
+  switch are not implemented. This Windows x64 app does not work on Android;
+  its OpenGL renderer needs compatible Windows graphics drivers.
+- No VPN can guarantee 200 Mbps, low latency, free mobile data, an exemption
+  from your package fair-use limits, or prevention of VPS overage. The 495 GB
+  quota guard is a polling safeguard, not a hard billing cap. Confirm mobile
+  VPN billing with your provider and use a provider-enforced usage cap.

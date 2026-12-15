@@ -28,6 +28,7 @@ jobs:
         working-directory: client/native
         shell: pwsh
         run: |
+          $env:XRAY_TEST_EXE = (Resolve-Path ../src-tauri/core/xray.exe).Path
           cmd /c "cargo test --release > native-build.log 2>&1 && cargo build --release >> native-build.log 2>&1"
           $code = $LASTEXITCODE
           Get-Content native-build.log

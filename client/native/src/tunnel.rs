@@ -117,4 +117,21 @@ mod tests {
     #[test] fn rejects_bad_profile() { let mut p=sample(443,Mode::Tun); p.uri="https://example.com".into(); assert!(xray_config(&p).is_err()); }
     #[test] fn measures_real_tcp_handshake() { let listener=TcpListener::bind("127.0.0.1:0").unwrap(); let p=sample(listener.local_addr().unwrap().port(),Mode::Proxy); assert!(probe(&p.uri).unwrap() < 5000); }
     #[test] fn rejects_insecure_telemetry() { let mut p=sample(443,Mode::Proxy); p.endpoint="http://example.com/quota".into(); p.token="token".into(); p.certificate="cert".into(); assert!(fetch_quota(&p).is_err()); }
+    #[test] fn bundled_xray_accepts_generated_configs() {
+        let Ok(exe) = std::env::var("XRAY_TEST_EXE") else { return; };
+        let keys = Command::new(&exe).arg("x25519").output().expect("run xray x25519");
+        assert!(keys.status.success());
+        let text = String::from_utf8(keys.stdout).unwrap();
+        let key = text.lines().find_map(|line| line.strip_prefix("Password (PublicKey):").or_else(||line.strip_prefix("PublicKey:"))).expect("public key").trim();
+        for (name, mode) in [("proxy",Mode::Proxy),("tun",Mode::Tun)] {
+            let mut p = sample(443,mode);
+            p.uri = p.uri.replace("pbk=key", &format!("pbk={key}"));
+            let config = xray_config(&p).unwrap();
+            let path = std::env::temp_dir().join(format!("cybertunnel-xray-test-{}-{name}.json",std::process::id()));
+            fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+            let result = Command::new(&exe).args(["run","-test","-config"]).arg(&path).output().expect("run xray config test");
+            let _ = fs::remove_file(&path);
+            assert!(result.status.success(), "Xray rejected {name} config: {} {}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
+        }
+    }
 }
