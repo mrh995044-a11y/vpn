@@ -36,6 +36,8 @@ function Reactor({running,busy,onToggle}:{running:boolean;busy:boolean;onToggle:
     <div className="reactor-orbit orbit-middle" aria-hidden="true"><i/><i/></div>
     <div className="reactor-orbit orbit-inner" aria-hidden="true"/>
     <div className="reactor-ticks" aria-hidden="true"/>
+    <div className="reactor-sparks" aria-hidden="true"><i/><i/><i/><i/><i/><i/></div>
+    {running&&<div className="reactor-pulse" aria-hidden="true"><i/><i/></div>}
     <motion.button className="power-core" whileHover={{scale:1.045}} whileTap={{scale:.94}} onClick={onToggle} disabled={busy} aria-label={running?'Stop connection':'Start connection'}>
       <span className="power-core-inner"><Icon name="power" size={34}/><span>{busy?'PLEASE WAIT':running?'DISCONNECT':'CONNECT'}</span></span>
     </motion.button>
@@ -59,10 +61,17 @@ function Gauge({quota}:{quota:Quota|null}) {
 }
 
 type ProbeState = 'idle'|'checking'|'success'|'failed';
-function SignalPanel({mode,probeState,latency,onProbe}:{mode:Mode;probeState:ProbeState;latency:number|null;onProbe:()=>void}) {
+function SignalPanel({mode,probeState,latency,samples,onProbe}:{mode:Mode;probeState:ProbeState;latency:number|null;samples:number[];onProbe:()=>void}) {
+  const min = Math.min(...samples);
+  const max = Math.max(...samples);
+  const points = samples.map((value,index)=>`${samples.length===1?140:(index/(samples.length-1))*280},${44-((value-min)/(max-min||1))*34}`).join(' ');
   return <motion.section className="panel signal-panel" variants={cardAnimation} transition={{duration:.5}}>
-    <div className="card-heading"><div><div className="kicker"><span className="kicker-dot"/> SERVER REACHABILITY</div><h2>Test your connection.</h2><p className="card-description">TCP handshake on your current network route.</p></div><span className="small-badge">{mode==='tun'?'TUN MODE':'PROXY MODE'}</span></div>
-    <div className="probe-content"><div className={`probe-result ${probeState}`} aria-live="polite"><span className="probe-ring"><Icon name="activity" size={19}/></span><div><strong>{probeState==='checking'?'Testing…':probeState==='success'&&latency!==null?`${latency} ms`:probeState==='failed'?'No response':'Not tested'}</strong><small>{probeState==='success'?'TCP HANDSHAKE':probeState==='failed'?'CHECK ADDRESS AND FIREWALL':'SERVER REACHABILITY'}</small></div></div><button className="probe-button" onClick={onProbe} disabled={probeState==='checking'}>{probeState==='checking'?'TESTING…':'TEST SERVER'} <Icon name="arrowUp" size={14}/></button></div>
+    <div className="card-heading"><div><div className="kicker"><span className="kicker-dot"/> SERVER REACHABILITY</div><h2>Test your connection.</h2><p className="card-description">TCP handshake on your current network route. Test again after connecting.</p></div><span className="small-badge">{mode==='tun'?'TUN MODE':'PROXY MODE'}</span></div>
+    <div className="probe-content"><div className={`probe-result ${probeState}`} aria-live="polite"><span className="probe-ring"><Icon name="activity" size={19}/></span><div><AnimatePresence mode="wait"><motion.strong key={probeState==='success'?`success-${latency}`:probeState} initial={{opacity:0,y:5}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-5}} transition={{duration:.18}}>{probeState==='checking'?'Testing…':probeState==='success'&&latency!==null?`${latency} ms`:probeState==='failed'?'No response':'Not tested'}</motion.strong></AnimatePresence><small>{probeState==='success'?'TCP HANDSHAKE':probeState==='failed'?'CHECK ADDRESS AND FIREWALL':'SERVER REACHABILITY'}</small></div></div><motion.button whileTap={{scale:.95}} className="probe-button" onClick={onProbe} disabled={probeState==='checking'}>{probeState==='checking'?'TESTING…':'TEST SERVER'} <Icon name="arrowUp" size={14}/></motion.button></div>
+    {samples.length>0&&<motion.div className="probe-history" initial={{opacity:0,height:0}} animate={{opacity:1,height:'auto'}} transition={{duration:.3}}>
+      <div className="probe-history-heading"><span>RECENT TCP TESTS · {samples.length}/8</span><span>BEST {min} MS</span></div>
+      <svg viewBox="0 0 280 50" preserveAspectRatio="none" role="img" aria-label={`TCP handshake samples in milliseconds: ${samples.join(', ')}`}><path d="M0 44H280 M0 24H280 M0 4H280" stroke="#35515c" strokeWidth=".5" strokeDasharray="3 6"/>{samples.length>1&&<motion.path key={samples.join('-')} d={`M ${points.split(' ').join(' L ')}`} fill="none" stroke="#92f5e7" strokeWidth="2" vectorEffect="non-scaling-stroke" pathLength="100" initial={{strokeDasharray:"0 100",opacity:.4}} animate={{strokeDasharray:"100 0",opacity:1}} transition={{duration:.65,ease:'easeOut'}}/>}{samples.map((v,i)=><circle key={i} cx={samples.length===1?140:(i/(samples.length-1))*280} cy={44-((v-min)/(max-min||1))*34} r="2.4" fill="#b9fff5"/>)}</svg>
+    </motion.div>}
     <div className="probe-disclaimer"><Icon name="info" size={13}/> This is not a speed test or proof the VPN is authenticated.</div>
   </motion.section>;
 }
@@ -72,18 +81,18 @@ function App() {
   const [uri,setUri]=useState(''); const [endpoint,setEndpoint]=useState(''); const [token,setToken]=useState(''); const [cert,setCert]=useState('');
   const [running,setRunning]=useState(false); const [busy,setBusy]=useState(false); const [data,setData]=useState<Quota|null>(null); const [error,setError]=useState('');
   const [page,setPage]=useState<Page>('dashboard'); const [api,setApi]=useState<Api|null>(null);
-  const [probeState,setProbeState]=useState<ProbeState>('idle'); const [latency,setLatency]=useState<number|null>(null); const probeVersion=useRef(0);
+  const [probeState,setProbeState]=useState<ProbeState>('idle'); const [latency,setLatency]=useState<number|null>(null); const [samples,setSamples]=useState<number[]>([]); const probeVersion=useRef(0);
   const desktop=typeof window!=='undefined' && '__TAURI_INTERNALS__' in window;
 
   async function refresh(input:Api) { try {const q=await invoke<Quota>('quota',{input});setData(q);setError('');} catch(e){setData(null);setError(String(e));} }
   useEffect(()=>{if(!desktop)return;invoke<boolean>('is_running').then(setRunning).catch(()=>{});const timer=setInterval(()=>invoke<boolean>('is_running').then(setRunning).catch(()=>setRunning(false)),3000);return()=>clearInterval(timer)},[desktop]);
   useEffect(()=>{if(!desktop||!api)return;refresh(api);const timer=setInterval(()=>refresh(api),30000);return()=>clearInterval(timer)},[api,desktop]);
-  useEffect(()=>{probeVersion.current++;setProbeState('idle');setLatency(null)},[uri]);
+  useEffect(()=>{probeVersion.current++;setProbeState('idle');setLatency(null);setSamples([])},[uri,mode,running]);
   async function probe(){
     if(!desktop){setError('Open the installed desktop app to test your server.');return;}
     if(!uri.trim()){setError('Add a VLESS profile before testing your server.');setPage('profile');return;}
     const version=++probeVersion.current;setProbeState('checking');setLatency(null);
-    try {const result=await invoke<number>('probe_server',{uri});if(version===probeVersion.current){setLatency(result);setProbeState('success')}}
+    try {const result=await invoke<number>('probe_server',{uri});if(version===probeVersion.current){setLatency(result);setSamples(previous=>[...previous,result].slice(-8));setProbeState('success')}}
     catch {if(version===probeVersion.current)setProbeState('failed')}
   }
   async function toggle(){
@@ -128,7 +137,7 @@ function App() {
               <div className="quota-stat-row"><div><span className="stat-label"><i className="cyan-dot"/> USED</span><strong>{data?data.used_gb.toFixed(3):'—'} <em>GB</em></strong></div><div><span className="stat-label"><i className="slate-dot"/> REMAINING</span><strong>{data?data.remaining_gb.toFixed(3):'—'} <em>GB</em></strong></div></div>
               <div className="quota-footer"><span className={data?.status==='LOCKED'?'warning-text':''}><i/> {quotaMessage}</span><span>{data?`RESETS ON DAY ${data.reset_day}`:'OPTIONAL API'}</span></div>
             </motion.section>
-            <SignalPanel mode={mode} probeState={probeState} latency={latency} onProbe={probe}/>
+            <SignalPanel mode={mode} probeState={probeState} latency={latency} samples={samples} onProbe={probe}/>
             <motion.section className="panel details-panel" variants={cardAnimation} transition={{duration:.5}}><div className="card-heading"><div><div className="kicker"><span className="kicker-dot"/> THE DETAILS</div><h2>At a glance</h2></div><span className="details-count">03</span></div>
               <div className="detail-list"><div><span><Icon name="globe" size={16}/> Route</span><b>{mode==='tun'?'Device tunnel · experimental':'Application proxy'}</b></div><div><span><Icon name="lock" size={16}/> Protocol</span><b>REALITY / TLS</b></div><div><span><Icon name="activity" size={16}/> Telemetry</span><b>{data?'Available':'Not configured'}</b></div></div>
               <button className="text-link" onClick={()=>setPage('profile')}>MANAGE YOUR PROFILE <span>↗</span></button>
