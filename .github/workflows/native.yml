@@ -1,0 +1,55 @@
+name: Native Rust Windows package
+on:
+  push:
+    paths:
+      - 'client/native/**'
+      - 'client/prepare-xray.ps1'
+      - 'client/src-tauri/icons/**'
+      - 'vps/**'
+      - '.github/workflows/native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client/native
+      - name: Download verified Xray and Wintun
+        working-directory: client
+        shell: pwsh
+        run: ./prepare-xray.ps1
+      - name: Compile and test native client
+        working-directory: client/native
+        shell: pwsh
+        run: |
+          cmd /c "cargo test --release > native-build.log 2>&1 && cargo build --release >> native-build.log 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content native-build.log
+          if ($code -ne 0) {
+            $detail = (Get-Content native-build.log -Tail 80) -join "`n"
+            $detail = $detail.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+            Write-Host "::error title=Native build failed::$detail"
+            exit $code
+          }
+      - name: Prepare desktop and VPS bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force native-package | Out-Null
+          Copy-Item client/native/target/release/cybertunnel-native.exe native-package/
+          Copy-Item client/src-tauri/core/xray.exe,client/src-tauri/core/wintun.dll native-package/
+          Copy-Item client/src-tauri/core/LICENSE-Xray.txt,client/src-tauri/core/LICENSE-Wintun.txt native-package/
+          Copy-Item client/native/README.txt native-package/README.txt
+          Copy-Item vps/setup-vps.sh native-package/setup-vps.sh
+          Copy-Item vps/VPS-QUICKSTART.txt native-package/VPS-QUICKSTART.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CyberTunnel-Native-Windows-and-VPS
+          path: native-package/*
+          if-no-files-found: error
+          retention-days: 30

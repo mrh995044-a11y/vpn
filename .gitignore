@@ -7,3 +7,5 @@ __pycache__/
 
 # Generated, downloadable release archives
 artifacts/
+
+client/native/target/

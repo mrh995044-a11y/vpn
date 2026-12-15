@@ -13,6 +13,7 @@ try {
   Copy-Item (Join-Path $extract 'xray.exe') 'src-tauri/core/xray.exe' -Force
   Copy-Item (Join-Path $extract 'wintun.dll') 'src-tauri/core/wintun.dll' -Force
   Copy-Item (Join-Path $extract 'LICENSE-Wintun') 'src-tauri/core/LICENSE-Wintun.txt' -Force
+  Copy-Item (Join-Path $extract 'LICENSE') 'src-tauri/core/LICENSE-Xray.txt' -Force
   Write-Host "Prepared Xray $version."
 } finally {
   Remove-Item $archive -Force -ErrorAction SilentlyContinue
