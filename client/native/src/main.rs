@@ -108,6 +108,21 @@ fn reactor(ui: &mut egui::Ui, t: f64, running: bool, starting: bool, motion: boo
     painter.add(egui::Shape::line(arc_points(center,110.0,spin,1.05,32),Stroke::new(2.0,ACCENT)));
     painter.add(egui::Shape::line(arc_points(center,110.0,spin+std::f32::consts::PI,0.65,24),Stroke::new(1.4,Color32::from_rgb(77,116,242))));
     painter.add(egui::Shape::line(arc_points(center,93.0,-spin*1.25,0.75,24),Stroke::new(1.5,Color32::from_rgb(111,169,255))));
+    // Decorative scan segments and satellites, independent of connection status.
+    for index in 0..12 {
+        let angle = index as f32 * std::f32::consts::TAU / 12.0 + phase * 0.18;
+        let brightness = if motion { (0.5 + 0.5 * (phase * 2.0 - index as f32 * 0.8).sin()) * 100.0 } else { 50.0 };
+        painter.add(egui::Shape::line(arc_points(center, 119.0, angle, 0.12, 5), Stroke::new(2.0, Color32::from_rgba_unmultiplied(103, 230, 245, brightness as u8))));
+    }
+    if motion {
+        for index in 0..3 {
+            let progress = ((phase * 0.22 + index as f32 / 3.0) % 1.0).abs();
+            let angle = -phase * 0.38 + index as f32 * 2.09;
+            let dot = center + Vec2::angled(angle) * (69.0 + progress * 18.0);
+            painter.circle_filled(dot, 4.5, Color32::from_rgba_unmultiplied(80, 224, 247, ((1.0-progress)*35.0) as u8));
+            painter.circle_filled(dot, 1.5, Color32::from_rgba_unmultiplied(138, 238, 255, ((1.0-progress)*180.0) as u8));
+        }
+    }
     for index in 0..72 {
         let a=index as f32*std::f32::consts::TAU/72.0+spin*0.12;
         let dir=Vec2::angled(a);let inner=if index%6==0{98.0}else{101.0};
@@ -312,6 +327,19 @@ impl eframe::App for CyberTunnel {
             let center=bounds.right_top()+Vec2::new(-60.0,55.0);
             for i in 0..6 {p.circle_stroke(center,55.0+i as f32*34.0,Stroke::new(1.0,Color32::from_rgba_unmultiplied(42,116,147,10+i*3)));}
             for i in 0..14 {let a=i as f32*1.83+time*0.05;let pos=center+Vec2::angled(a)*(100.0+i as f32*10.0);p.circle_filled(pos,1.2,Color32::from_rgba_unmultiplied(95,210,232,45));}
+            // Ambient scanning arcs and drifting lights are purely decorative.
+            for i in 0..4 {
+                let radius = 95.0 + i as f32 * 42.0;
+                let angle = time * (0.08 + i as f32 * 0.025) + i as f32 * 1.8;
+                p.add(egui::Shape::line(arc_points(center, radius, angle, 0.48, 24), Stroke::new(1.3, Color32::from_rgba_unmultiplied(70, 203, 232, 40))));
+            }
+            for i in 0..24 {
+                let x = (i * 149 % 997) as f32 / 997.0;
+                let y = (i * 211 % 991) as f32 / 991.0;
+                let drift = if self.motion { (time * 0.32 + i as f32).sin() * 8.0 } else { 0.0 };
+                let alpha = if self.motion { 18.0 + 24.0 * (0.5 + 0.5 * (time * 1.1 + i as f32).sin()) } else { 25.0 };
+                p.circle_filled(egui::pos2(bounds.left() + x * bounds.width(), bounds.top() + y * bounds.height() + drift), 1.2, Color32::from_rgba_unmultiplied(110, 216, 240, alpha as u8));
+            }
             egui::ScrollArea::vertical().auto_shrink([false,false]).show(ui,|ui|{
                 ui.set_max_width(1100.0);
                 let elapsed=self.page_changed.elapsed().as_secs_f32();
